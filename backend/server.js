@@ -12,9 +12,8 @@ import Course from "./models/Course.js";
 
 dotenv.config();
 
-
-import dns from 'node:dns';
-dns.setServers(['1.1.1.1', '8.8.8.8']);
+const app = express();
+const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json({ limit: "3mb" }));
@@ -54,6 +53,47 @@ async function findInstructor(userId) {
   return user;
 }
 
+// ---------- Database Connection (Cached for Serverless) ----------
+let isConnected = false;
+let initializedSeed = false;
+
+async function connectDB() {
+  if (isConnected && mongoose.connection.readyState === 1) {
+    return;
+  }
+
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI is not defined in environment variables.");
+  }
+
+  await mongoose.connect(process.env.MONGO_URI);
+  isConnected = true;
+  console.log("MongoDB connected");
+
+  if (!initializedSeed) {
+    const courseCount = await Course.countDocuments();
+    if (courseCount === 0) {
+      await Course.insertMany(defaultCourses);
+      console.log("Default courses added");
+    }
+    await migrateCourseRecords();
+    initializedSeed = true;
+  }
+}
+
+// Middleware يضمن اتصال الداتابيز قبل أي Route
+app.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error("Database connection failed:", error.message);
+    res.status(500).json({ message: "Database connection failed." });
+  }
+});
+
+// ==================== Routes ====================
+
 app.post("/api/register", async (req, res) => {
   try {
     const { fullName, email, universityId, role, department, password } = req.body;
@@ -72,7 +112,7 @@ app.post("/api/register", async (req, res) => {
       universityId,
       role,
       department,
-      password
+      password,
     });
 
     const userData = user.toObject();
@@ -374,7 +414,6 @@ app.put("/api/courses/:id", async (req, res) => {
 
     await course.save();
 
-    // keep the name stored on every student's course record in sync
     await User.updateMany(
       { "courses.course": course.code },
       { $set: { "courses.$[record].name": course.name } },
@@ -674,10 +713,6 @@ app.patch("/api/users/:id/student-selection", async (req, res) => {
   }
 });
 
-// ---------- Advising review plan (advisors) ----------
-// An advisor collects at-risk courses of their students into one review plan,
-// can remove courses, and then finalizes the plan.
-
 async function findAdvisor(userId) {
   if (!userId) return null;
   const user = await User.findById(userId);
@@ -685,7 +720,6 @@ async function findAdvisor(userId) {
   return user;
 }
 
-// All at-risk courses of the advisor's students, combined in one list.
 app.get("/api/users/:id/at-risk-alerts", async (req, res) => {
   try {
     const advisor = await findAdvisor(req.params.id);
@@ -882,7 +916,6 @@ app.patch("/api/users/:id/review-plan/reopen", async (req, res) => {
   }
 });
 
-// ---------- Manage an advisor's students after selection is finalized ----------
 app.post("/api/users/:id/students", async (req, res) => {
   try {
     const advisor = await findAdvisor(req.params.id);
@@ -941,14 +974,12 @@ app.delete("/api/users/:id/students/:studentId", async (req, res) => {
       (id) => id !== studentId,
     );
 
-    // their courses can no longer be in this advisor's review plan
     advisor.reviewPlan = advisor.reviewPlan.filter(
       (item) => item.student !== studentId,
     );
 
     await advisor.save();
 
-    // free the student so they can be assigned again; their data is not touched
     await User.updateOne(
       { _id: studentId, role: "Student", assignedAdvisor: advisor.fullName },
       { assignedAdvisor: "Not assigned" },
@@ -964,9 +995,6 @@ app.delete("/api/users/:id/students/:studentId", async (req, res) => {
   }
 });
 
-// Non-destructive migration: only fills in fields that are missing or empty on
-// existing course records. Existing attendance, grades and plans are never changed,
-// and no document or course record is removed.
 async function migrateCourseRecords() {
   const catalog = await Course.find().lean();
   const nameByCode = new Map(catalog.map((c) => [c.code, c.name]));
@@ -995,7 +1023,6 @@ async function migrateCourseRecords() {
       fill("plan", DEFAULT_PLAN);
       fill("status", "On Track");
 
-      // status is derived from the risk rules, so keep it in sync
       const status = evaluateRisk(next).atRisk ? "Warning" : "On Track";
       if (next.status !== status) {
         next.status = status;
@@ -1016,26 +1043,18 @@ async function migrateCourseRecords() {
   }
 }
 
-async function startServer() {
-  try {
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("MongoDB connected");
-
-    const courseCount = await Course.countDocuments();
-    if (courseCount === 0) {
-      await Course.insertMany(defaultCourses);
-      console.log("Default courses added");
-    }
-
-    await migrateCourseRecords();
-
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+// تشغيل listen محلياً فقط؛ على Vercel بنصدّر app
+if (!process.env.VERCEL) {
+  connectDB()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+      });
+    })
+    .catch((error) => {
+      console.error("Database connection failed:", error.message);
+      process.exit(1);
     });
-  } catch (error) {
-    console.error("Database connection failed:", error.message);
-    process.exit(1);
-  }
 }
 
-startServer();
+export default app;
