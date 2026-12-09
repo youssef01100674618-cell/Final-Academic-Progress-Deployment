@@ -34,7 +34,7 @@ function CreateCourse() {
   }
 
   async function handleCreate(formData) {
-    const response = await fetch('http://localhost:5001/api/courses', {
+    const response = await fetch('https://final-academic-progresss.vercel.app/api/courses', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

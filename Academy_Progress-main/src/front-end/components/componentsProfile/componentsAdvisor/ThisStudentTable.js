@@ -47,7 +47,7 @@ function ThisStudentTable({
     try {
       setSaving(true);
 
-      const url = `http://localhost:5001/api/users/${encodeURIComponent(
+      const url = `https://final-academic-progresss.vercel.app/api/users/${encodeURIComponent(
         student._id
       )}/courses/${encodeURIComponent(courseCode)}`;
 

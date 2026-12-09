@@ -28,7 +28,7 @@ function Login() {
     if (!isEmailValid || !isPasswordValid) return;
 
     try {
-      const response = await fetch('http://localhost:5001/api/login', {
+      const response = await fetch('https://final-academic-progresss.vercel.app/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),

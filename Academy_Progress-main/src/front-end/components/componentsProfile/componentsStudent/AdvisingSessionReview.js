@@ -8,7 +8,7 @@ function AdvisingSessionReview({ studentId }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetch(`http://localhost:5001/api/users/${studentId}`)
+    fetch(`https://final-academic-progresss.vercel.app/api/users/${studentId}`)
       .then((res) => res.json())
       .then((data) => setReviews((data.studentReviews || []).slice(0, 1)))
       .catch(() => setReviews([]));
@@ -23,7 +23,7 @@ function AdvisingSessionReview({ studentId }) {
     }
     try {
       setLoading(true);
-      const response = await fetch('http://localhost:5001/api/reviews', {
+      const response = await fetch('https://final-academic-progresss.vercel.app/api/reviews', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
